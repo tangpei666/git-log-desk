@@ -1,0 +1,7 @@
+.vscode/**
+.github/**
+.gitignore
+.gitattributes
+CONTRIBUTING.md
+*.vsix
+*.log

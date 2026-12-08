@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Syntax check
+        run: |
+          for file in *.js media/*.js; do
+            node --check "$file"
+          done
+
+      - name: Package VSIX
+        run: npx --yes @vscode/vsce package --out git-log-desk.vsix
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: git-log-desk-vsix
+          path: git-log-desk.vsix

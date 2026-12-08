@@ -1,0 +1,48 @@
+{
+  "name": "git-log-desk",
+  "displayName": "Git Log Desk",
+  "description": "带分支树、组合筛选和原生文件对比的本地 Git 提交历史。",
+  "version": "0.7.5",
+  "publisher": "local-tools",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YOUR_GITHUB_USERNAME/git-log-desk.git"
+  },
+  "bugs": {
+    "url": "https://github.com/YOUR_GITHUB_USERNAME/git-log-desk/issues"
+  },
+  "homepage": "https://github.com/YOUR_GITHUB_USERNAME/git-log-desk#readme",
+  "keywords": ["git", "git-log", "history", "commit-graph", "blame", "scm", "diff", "stash"],
+  "engines": { "vscode": "^1.95.0" },
+  "categories": ["SCM Providers"],
+  "main": "./extension.js",
+  "scripts": {
+    "package": "npx --yes @vscode/vsce package"
+  },
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "views": {
+      "scm": [
+        { "type": "webview", "id": "gitLogDesk.sidebar", "name": "Git Log Desk 工作台", "icon": "$(git-commit)" }
+      ]
+    },
+    "commands": [
+      { "command": "gitLogDesk.open", "title": "打开提交历史", "category": "Git Log Desk", "icon": "$(git-commit)" },
+      { "command": "gitLogDesk.outgoing", "title": "查看待推送", "category": "Git Log Desk", "icon": "$(arrow-up)" },
+      { "command": "gitLogDesk.toggleBlame", "title": "切换 Git 追溯注解", "category": "Git Log Desk" }
+    ],
+    "menus": {
+      "scm/title": [
+        { "command": "gitLogDesk.open", "when": "scmProvider == git", "group": "navigation@20" }
+      ],
+      "editor/lineNumber/context": [
+        { "command": "gitLogDesk.toggleBlame", "when": "resourceScheme == file", "group": "navigation@10" }
+      ]
+    }
+  }
+}
