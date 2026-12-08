@@ -1,11 +1,32 @@
 # Git Log Desk
 
+**Git history, the JetBrains way — inside VS Code.**
+
+Moved from a JetBrains IDE to VS Code and still miss its Git tool window? Git Log Desk brings the branch tree, commit graph, composable filters, native diffs, blame, stash, and push preview into VS Code's Source Control sidebar. Local-first, free and open source.
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.95-007ACC)
+![Release](https://img.shields.io/github/v/release/tangpei666/git-log-desk)
+![Downloads](https://img.shields.io/github/downloads/tangpei666/git-log-desk/total)
 
-A local Git history workbench for VS Code, shown in the Source Control sidebar. It combines a branch tree, composable filters, a commit graph and native file diffs. Everything is read locally through your installed Git.
+[⬇ Download latest](../../releases/latest) · [Why](#why-git-log-desk) · [Features](#features) · [Development](#development) · [中文](README.md)
 
-[Install](#install) · [Features](#features) · [Development](#development) · [中文](README.md)
+## Why Git Log Desk
+
+VS Code's Git integration is capable, but history browsing, branch exploration, filters, blame, and stashes are spread across different views. Git Log Desk combines them into one JetBrains-style sidebar:
+
+- **Everything in one place**: workspace changes, commit message, branch tree, commit graph, and stashes.
+- **JetBrains-style graph**: branch lanes, HEAD marker, outgoing commits in amber, with parent/child links preserved while filtering.
+- **Composable filters**: author, branch, date, path, commit message, and hash can be combined.
+- **Native diffs**: open commits and files in VS Code's diff editor without leaving the workbench.
+- **Line-level blame**: right-click a line number to see who last changed it and when.
+- **Local-first**: no sign-in, no third-party service, just your local Git. Remote access only happens when you fetch or push.
+
+## Who it's for
+
+- Developers who moved from IntelliJ IDEA, WebStorm, or PyCharm to VS Code and miss the JetBrains Git tool window
+- Anyone who finds VS Code's Git history view limiting but doesn't want a pile of extensions
+- People who want an open-and-use local Git workbench, not another heavyweight Git client
 
 ## Install
 
@@ -103,6 +124,10 @@ code --install-extension git-log-desk-<version>.vsix
    ```
 
 3. GitHub Actions builds the VSIX and creates a release with the file attached. See [.github/workflows/release.yml](.github/workflows/release.yml).
+
+## Support
+
+If Git Log Desk brings back the JetBrains Git workflow you missed, a star or a share with a teammate goes a long way. Issues and feature ideas are welcome.
 
 ## License
 

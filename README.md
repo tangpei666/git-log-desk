@@ -1,11 +1,32 @@
 # Git Log Desk
 
+**像 JetBrains 一样看 Git 历史。**
+
+从 JetBrains IDE 转到 VS Code，却一直想念它的 Git 工具窗口？Git Log Desk 把分支树、提交图、组合筛选、原生 Diff、Blame、Stash 和待推送预览搬进了 VS Code 的「源代码管理」侧栏。纯本地读取，免费开源。
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.95-007ACC)
+![Release](https://img.shields.io/github/v/release/tangpei666/git-log-desk)
+![Downloads](https://img.shields.io/github/downloads/tangpei666/git-log-desk/total)
 
-带分支树、组合筛选和原生文件对比的本地 Git 提交历史，运行在 VS Code 的「源代码管理」侧栏里。所有历史、筛选和差异都调用本机 Git 在本地读取。
+[⬇ 下载最新版](../../releases/latest) · [为什么用它](#为什么用它) · [功能](#功能) · [开发与二次开发](#开发与二次开发) · [English](README.en.md)
 
-[安装](#安装) · [功能](#功能) · [开发与二次开发](#开发与二次开发) · [English](README.en.md)
+## 为什么用它
+
+VS Code 的 Git 功能不缺，但历史浏览、分支树、筛选、Blame 和 Stash 往往分散在几个视图里。Git Log Desk 把它们整合成一个 JetBrains 风格的侧栏工作台：
+
+- **一个侧栏看全**：工作区改动、提交消息、分支树、提交图、Stash 都在同一个地方。
+- **JetBrains 式提交图**：分支轨道、HEAD 标记、待推送高亮，筛选后仍保持父子关系。
+- **组合筛选**：作者、分支、日期、路径、提交说明、哈希可以叠加使用。
+- **原生 Diff**：点提交、点文件直接在 VS Code 差异编辑器里打开，不另开窗口。
+- **行级 Blame**：右键行号即可查看每行最后修改人和时间。
+- **本地优先**：不登录、不经过第三方服务，只调用你本机的 Git；只有你主动 fetch / push 时才访问远程。
+
+## 适合谁
+
+- 从 IntelliJ IDEA、WebStorm、PyCharm 转到 VS Code，怀念 JetBrains Git 工具窗口的开发者
+- 觉得 VS Code 的 Git 历史视图不够顺手，又不想装一堆插件的人
+- 想要一个打开即用的本地 Git 工作台，而不是另一个复杂 Git 客户端的人
 
 ## 安装
 
@@ -116,6 +137,10 @@ code --install-extension git-log-desk-<version>.vsix
    npx @vscode/vsce login <publisher-id>
    npx @vscode/vsce publish
    ```
+
+## 支持这个项目
+
+如果 Git Log Desk 帮你找回了 JetBrains 的 Git 手感，欢迎点个 Star，或把它分享给同样从 JetBrains 转到 VS Code 的朋友。遇到问题、想要新功能，直接开 Issue。
 
 ## 许可证
 

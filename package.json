@@ -1,7 +1,7 @@
 {
   "name": "git-log-desk",
   "displayName": "Git Log Desk",
-  "description": "带分支树、组合筛选和原生文件对比的本地 Git 提交历史。",
+  "description": "在 VS Code 中还原 JetBrains 风格的 Git 工作台：分支树、提交图、组合筛选、原生 Diff、Blame、Stash 与待推送预览。",
   "version": "0.7.5",
   "publisher": "local-tools",
   "license": "MIT",
@@ -13,7 +13,7 @@
     "url": "https://github.com/tangpei666/git-log-desk/issues"
   },
   "homepage": "https://github.com/tangpei666/git-log-desk#readme",
-  "keywords": ["git", "git-log", "history", "commit-graph", "blame", "scm", "diff", "stash"],
+  "keywords": ["git", "git-log", "history", "commit-graph", "blame", "scm", "diff", "stash", "jetbrains", "vscode-extension"],
   "engines": { "vscode": "^1.95.0" },
   "categories": ["SCM Providers"],
   "main": "./extension.js",
