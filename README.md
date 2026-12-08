@@ -25,7 +25,7 @@
 ### 从源码运行
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_USERNAME/git-log-desk.git
+git clone https://github.com/tangpei666/git-log-desk.git
 cd git-log-desk
 code .
 ```
@@ -59,7 +59,7 @@ code .
 项目是纯 CommonJS JavaScript，没有构建步骤，也没有运行时 npm 依赖。参考 [CONTRIBUTING.md](CONTRIBUTING.md) 了解贡献流程。
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_USERNAME/git-log-desk.git
+git clone https://github.com/tangpei666/git-log-desk.git
 cd git-log-desk
 code .
 ```

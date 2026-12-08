@@ -7,12 +7,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/YOUR_GITHUB_USERNAME/git-log-desk.git"
+    "url": "https://github.com/tangpei666/git-log-desk.git"
   },
   "bugs": {
-    "url": "https://github.com/YOUR_GITHUB_USERNAME/git-log-desk/issues"
+    "url": "https://github.com/tangpei666/git-log-desk/issues"
   },
-  "homepage": "https://github.com/YOUR_GITHUB_USERNAME/git-log-desk#readme",
+  "homepage": "https://github.com/tangpei666/git-log-desk#readme",
   "keywords": ["git", "git-log", "history", "commit-graph", "blame", "scm", "diff", "stash"],
   "engines": { "vscode": "^1.95.0" },
   "categories": ["SCM Providers"],

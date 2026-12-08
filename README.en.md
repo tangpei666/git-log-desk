@@ -25,7 +25,7 @@ Requires VS Code 1.95+ and Git. The extension uses the path from the built-in Gi
 ### From source
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_USERNAME/git-log-desk.git
+git clone https://github.com/tangpei666/git-log-desk.git
 cd git-log-desk
 code .
 ```
@@ -59,7 +59,7 @@ Open **Git Log Desk Workbench** in the Source Control sidebar. From top to botto
 Plain CommonJS JavaScript, no build step and no runtime npm dependencies. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_USERNAME/git-log-desk.git
+git clone https://github.com/tangpei666/git-log-desk.git
 cd git-log-desk
 code .
 ```

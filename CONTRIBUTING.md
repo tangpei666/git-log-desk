@@ -11,7 +11,7 @@
 ## 本地调试
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_USERNAME/git-log-desk.git
+git clone https://github.com/tangpei666/git-log-desk.git
 cd git-log-desk
 code .
 ```
