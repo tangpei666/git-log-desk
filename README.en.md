@@ -7,7 +7,7 @@ Moved from a JetBrains IDE to VS Code and still miss its Git tool window? Git Lo
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.95-007ACC)
 ![Release](https://img.shields.io/github/v/release/tangpei666/git-log-desk)
-![Downloads](https://img.shields.io/github/downloads/tangpei666/git-log-desk/total)
+![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)
 
 [⬇ Download latest](../../releases/latest) · [Why](#why-git-log-desk) · [Features](#features) · [Development](#development) · [中文](README.md)
 

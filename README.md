@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.95-007ACC)
 ![Release](https://img.shields.io/github/v/release/tangpei666/git-log-desk)
-![Downloads](https://img.shields.io/github/downloads/tangpei666/git-log-desk/total)
+![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)
 
 [⬇ 下载最新版](../../releases/latest) · [为什么用它](#为什么用它) · [功能](#功能) · [开发与二次开发](#开发与二次开发) · [English](README.en.md)
 
