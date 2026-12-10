@@ -2,7 +2,7 @@
   "name": "git-log-desk",
   "displayName": "Git Log Desk",
   "description": "在 VS Code 中还原 JetBrains 风格的 Git 工作台：分支树、提交图、组合筛选、原生 Diff、Blame、Stash 与待推送预览。",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "publisher": "local-tools",
   "license": "MIT",
   "repository": {
