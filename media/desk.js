@@ -4,9 +4,10 @@ const vscode = acquireVsCodeApi();
 const byId = (id) => document.getElementById(id);
 const elements = Object.fromEntries([
   'repos', 'scm', 'refresh', 'ref-search', 'refs', 'filters', 'query', 'author', 'from', 'to',
-  'path', 'extra-title', 'result', 'clear', 'list-scroll', 'commits', 'empty', 'more', 'commit-menu', 'details-body',
-  'desk', 'current-branch', 'history-tab', 'workspace-tab', 'history-pane', 'detail-pane', 'workspace-pane',
-  'work-files', 'work-commit', 'commit-subject', 'commit-staged', 'pending-operation', 'action-notice', 'open-history',
+  'path', 'extra-title', 'result', 'selection-status', 'clear', 'list-scroll', 'commits', 'empty', 'more', 'commit-menu', 'details-body',
+  'desk', 'current-branch', 'current-sync', 'history-tab', 'workspace-tab', 'history-pane', 'detail-pane', 'workspace-pane',
+  'work-files', 'work-commit', 'commit-subject', 'commit-staged', 'pending-operation', 'action-notice', 'action-notice-text',
+  'action-notice-close', 'open-history',
   'commit-push', 'rollback', 'rollback-dialog', 'rollback-files', 'rollback-count', 'rollback-delete', 'rollback-apply', 'rollback-close',
   'work-layout', 'work-select-all', 'work-clear-all', 'work-trash',
   'view-outgoing',
@@ -20,6 +21,8 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', {
 const pathOrder = new Intl.Collator('zh-CN', { numeric: true });
 const send = (type, extra = {}) => vscode.postMessage({ type, ...extra });
 const commitButtons = new Map();
+const markedCommits = new Set();
+let commitAnchor = '';
 const branchGroups = [['heads', '本地'], ['remotes', '远程'], ['tags', '标签']];
 let info;
 let repo;
@@ -89,6 +92,9 @@ function updateDetails(text) {
 function clearSelection(text = '选择一条提交查看改动文件。') {
   selected = undefined;
   comparing = undefined;
+  markedCommits.clear();
+  commitAnchor = '';
+  paintCommitSelection();
   updateDetails(text);
 }
 
@@ -109,6 +115,8 @@ function switchRepo(next) {
     elements['stash-directory'].open = false;
     expandedStash = undefined;
   }
+  elements.refresh.disabled = false;
+  elements.refresh.textContent = '刷新';
   repo = next;
   workRefreshing = false;
   stashes = [];
@@ -122,6 +130,9 @@ function switchRepo(next) {
   currentRef = '';
   elements['current-branch'].textContent = '—';
   elements['current-branch'].title = '';
+  elements['current-sync'].hidden = true;
+  elements['current-sync'].replaceChildren();
+  elements['current-sync'].title = '';
   elements['workspace-tab'].textContent = '工作区';
   workStatus = undefined;
   trashFiles.clear();
@@ -221,8 +232,35 @@ function refButton(id, label, enabled = true) {
   return row;
 }
 
+function revealRef(id) {
+  if (!id) return;
+  requestAnimationFrame(() => {
+    const row = [...elements.refs.querySelectorAll('.ref-row')].find((item) => item.dataset.ref === id);
+    if (!row) return;
+    const line = row.closest('.ref-line') || row;
+    line.scrollIntoView({ block: 'nearest' });
+    row.focus({ preventScroll: true });
+  });
+}
+
 function branchMenu(id) {
   if (id) send('branchMenu', { ref: id });
+}
+
+function syncBadge(entry) {
+  if (!entry || entry.kind !== 'heads' || (!entry.ahead && !entry.behind)) return null;
+  const badge = node('span', 'ref-sync');
+  const parts = [];
+  if (entry.ahead) {
+    badge.append(node('span', 'sync-ahead', '↑' + entry.ahead));
+    parts.push(entry.ahead + ' 个提交待推送');
+  }
+  if (entry.behind) {
+    badge.append(node('span', 'sync-behind', '↓' + entry.behind));
+    parts.push(entry.behind + ' 个提交待拉取');
+  }
+  badge.title = parts.join('，');
+  return badge;
 }
 
 function renderTree(tree, expand) {
@@ -234,17 +272,22 @@ function renderTree(tree, expand) {
     }) : refButton(entry.id, entry.label);
     if (sidebarMode) row.addEventListener('dblclick', openHistory);
     const current = entry.id === currentRef;
+    const sync = syncBadge(entry);
     row.title = entry.name + (current ? '（当前分支）' : '') + (sidebarMode ? '\n双击查看历史' : '');
+    if (sync) row.title += '\n' + sync.title;
     const actions = button('⋯', 'ref-actions', () => branchMenu(entry.id));
     actions.title = '分支操作';
     actions.setAttribute('aria-label', entry.name + '的操作');
     const line = node('div', 'ref-line');
+    const label = node('span', 'ref-label ellipsis', entry.label);
     if (current) {
       line.classList.add('is-current');
       row.setAttribute('aria-current', 'true');
       const badge = node('span', 'current-ref-badge', '当前');
       badge.setAttribute('aria-hidden', 'true');
-      row.replaceChildren(node('span', 'ellipsis', entry.label), badge);
+      row.replaceChildren(label, ...(sync ? [sync] : []), badge);
+    } else {
+      row.replaceChildren(label, ...(sync ? [sync] : []));
     }
     line.addEventListener('contextmenu', (event) => {
       event.preventDefault();
@@ -322,7 +365,7 @@ function renderCommitGraph() {
 }
 
 function renderCommit(commit) {
-  const row = button('', 'commit-row', () => selectCommit(commit));
+  const row = button('', 'commit-row', (event) => selectCommit(commit, event));
   const title = node('span', 'commit-title');
   const subject = node('span', 'ellipsis subject', commit.subject || '（无提交说明）');
   const refs = refLabels.get(commit.hash) || [];
@@ -340,13 +383,19 @@ function renderCommit(commit) {
   author.title = commit.name + ' <' + commit.email + '>';
   const date = dateFormat.format(new Date(commit.date * 1000));
   row.append(title, author, node('span', 'commit-date ellipsis', date));
-  row.title = [commit.subject, commit.hash, author.title, date, ...(commit.pendingPush ? ['待推送到上游分支'] : [])].join('\n');
-  row.setAttribute('aria-pressed', 'false');
+  row.title = [commit.subject, commit.hash, author.title, date, ...(commit.pendingPush ? ['待推送到上游分支'] : []),
+    'Ctrl 点击多选，Shift 点击连选'].join('\n');
+  row.setAttribute('aria-pressed', String(markedCommits.has(commit.hash)));
   commitButtons.set(commit.hash, row);
   row.addEventListener('contextmenu', (event) => {
     event.preventDefault();
-    selectCommit(commit);
-    send('commitMenu', { hash: commit.hash });
+    if (!markedCommits.has(commit.hash)) {
+      selectCommit(commit);
+    } else if (selected?.hash !== commit.hash) {
+      showCommit(commit);
+      paintCommitSelection();
+    }
+    send('commitMenu', { hash: commit.hash, hashes: commitSelectionHashes() });
   });
   row.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -358,13 +407,57 @@ function renderCommit(commit) {
   return row;
 }
 
-function selectCommit(commit) {
-  if (selected) commitButtons.get(selected.hash)?.setAttribute('aria-pressed', 'false');
+function commitSelectionHashes() {
+  return rows.filter(({ hash }) => markedCommits.has(hash)).map(({ hash }) => hash);
+}
+
+function paintCommitSelection() {
+  for (const [hash, row] of commitButtons) row.setAttribute('aria-pressed', String(markedCommits.has(hash)));
+  const count = markedCommits.size;
+  const menu = elements['commit-menu'];
+  menu.textContent = count > 1 ? '操作所选 ' + count + ' 条…' : '操作…';
+  menu.setAttribute('aria-label', count > 1 ? '操作所选的 ' + count + ' 条提交' : '提交操作');
+  const status = elements['selection-status'];
+  status.textContent = count > 1 ? '已选择 ' + count + ' 条提交' : '';
+  status.hidden = count < 2;
+}
+
+function showCommit(commit) {
   selected = commit;
   comparing = undefined;
-  commitButtons.get(commit.hash)?.setAttribute('aria-pressed', 'true');
   updateDetails('正在读取提交…');
   send('details', { hash: commit.hash });
+}
+
+function selectCommit(commit, event = {}) {
+  const additive = event.ctrlKey || event.metaKey;
+  if (event.shiftKey && commitAnchor) {
+    const from = rows.findIndex(({ hash }) => hash === commitAnchor);
+    const to = rows.findIndex(({ hash }) => hash === commit.hash);
+    if (from !== -1 && to !== -1) {
+      if (!additive) markedCommits.clear();
+      for (const item of rows.slice(Math.min(from, to), Math.max(from, to) + 1)) markedCommits.add(item.hash);
+      showCommit(commit);
+      paintCommitSelection();
+      return;
+    }
+  }
+  commitAnchor = commit.hash;
+  if (additive) {
+    if (markedCommits.has(commit.hash)) markedCommits.delete(commit.hash);
+    else markedCommits.add(commit.hash);
+  } else {
+    markedCommits.clear();
+    markedCommits.add(commit.hash);
+  }
+  if (markedCommits.has(commit.hash)) {
+    showCommit(commit);
+  } else if (selected?.hash === commit.hash) {
+    const next = rows.find(({ hash }) => markedCommits.has(hash));
+    if (next) showCommit(next);
+    else clearSelection();
+  }
+  paintCommitSelection();
 }
 
 function renderDetails(details) {
@@ -377,6 +470,9 @@ function renderDetails(details) {
     node('p', 'detail-meta', selected.name + ' · ' + dateFormat.format(new Date(selected.date * 1000))),
   );
   if (selected.parents.length > 1) description.append(node('p', 'detail-meta', '与第一父提交比较'));
+  if (markedCommits.size > 1) {
+    description.append(node('p', 'detail-meta', '已选择 ' + markedCommits.size + ' 条提交，可点击右上角「操作所选」或右键批量操作。'));
+  }
   const files = node('div', 'file-list');
   files.append(node('h3', '', '改动文件（' + details.files.length + '）'));
   details.files.forEach((entry, index) => {
@@ -385,6 +481,7 @@ function renderDetails(details) {
   body.replaceChildren(description, files);
   body.scrollTop = 0;
   elements['commit-menu'].hidden = false;
+  paintCommitSelection();
 }
 
 function fileButton({ status, file, original }, action) {
@@ -431,10 +528,20 @@ function setCurrent(branch, hash) {
   elements['current-branch'].title = label;
   elements['current-branch'].disabled = !branch;
   elements['view-outgoing'].disabled = !branch || !hash;
+  const entry = nextRef ? info?.refs.find(({ id }) => id === nextRef) : undefined;
+  renderCurrentSync(entry);
   if (nextRef !== currentRef) {
     currentRef = nextRef;
     renderRefs();
   }
+}
+
+function renderCurrentSync(entry) {
+  const target = elements['current-sync'];
+  const badge = syncBadge(entry);
+  target.hidden = !badge;
+  target.replaceChildren(...(badge ? badge.childNodes : []));
+  target.title = badge ? badge.title : '';
 }
 
 function updateCommitButtons() {
@@ -879,12 +986,18 @@ elements.repos.addEventListener('change', () => {
   send('repo', { root: next });
 });
 elements.refresh.addEventListener('click', () => {
-  switchRepo(repo);
+  if (elements.refresh.disabled) return;
+  elements.refresh.disabled = true;
+  elements.refresh.textContent = '同步中…';
   send('refresh');
 });
 elements.scm.addEventListener('click', () => send('scm'));
 elements['open-history'].addEventListener('click', () => send('openHistory', { ref }));
 elements['current-branch'].addEventListener('click', () => branchMenu(currentRef));
+elements['action-notice-close'].addEventListener('click', () => {
+  clearTimeout(noticeTimer);
+  elements['action-notice'].hidden = true;
+});
 elements['history-tab'].addEventListener('click', () => showWorkspace(false));
 elements['workspace-tab'].addEventListener('click', () => showWorkspace(true));
 elements['commit-subject'].addEventListener('input', updateCommitButtons);
@@ -967,7 +1080,25 @@ elements.clear.addEventListener('click', () => {
   elements.query.focus();
 });
 elements.more.addEventListener('click', () => requestHistory(rows.length));
-elements['commit-menu'].addEventListener('click', () => send('commitMenu', { hash: selected?.hash }));
+elements['commit-menu'].addEventListener('click', () => {
+  const hashes = commitSelectionHashes();
+  if (!hashes.length) return;
+  send('commitMenu', { hash: selected?.hash || hashes[0], hashes });
+});
+elements.commits.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+    if (!rows.length) return;
+    event.preventDefault();
+    markedCommits.clear();
+    for (const commit of rows) markedCommits.add(commit.hash);
+    commitAnchor = rows[0].hash;
+    if (!selected) showCommit(rows[0]);
+    paintCommitSelection();
+  } else if (event.key === 'Escape' && markedCommits.size) {
+    event.preventDefault();
+    clearSelection();
+  }
+});
 window.addEventListener('resize', renderCommitGraph);
 new MutationObserver(renderCommitGraph).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
@@ -979,12 +1110,18 @@ window.addEventListener('message', ({ data }) => {
       if (data.current) elements.repos.value = data.current;
       if (repo !== data.current || !data.current) switchRepo(data.current);
       break;
-    case 'refs':
+    case 'refreshDone':
+      elements.refresh.disabled = false;
+      elements.refresh.textContent = '刷新';
+      break;
+    case 'refs': {
       if (data.root !== repo) return;
       info = data;
       setCurrent(data.branch.replace(/^refs\/heads\//, ''), data.head);
+      let reveal = false;
       if (pendingRef?.root === repo) {
         ref = pendingRef.ref || '';
+        reveal = pendingRef.reveal === true;
         pendingRef = undefined;
       }
       if (ref && ref !== 'HEAD' && !info.refs.some(({ id }) => id === ref)) ref = '';
@@ -998,23 +1135,29 @@ window.addEventListener('message', ({ data }) => {
       if (data.head && !refLabels.has(data.head)) refLabels.set(data.head, [{ name: 'HEAD', kind: 'heads' }]);
       renderRefs();
       if (!sidebarMode) scheduleHistory();
+      if (reveal) revealRef(ref);
       break;
+    }
     case 'initialRef':
-      pendingRef = data;
+      pendingRef = { ...data, reveal: true };
       break;
-    case 'focusHistory':
+    case 'focusHistory': {
+      elements['ref-search'].value = '';
       if (data.root === repo) {
         ref = data.ref || '';
+        pendingRef = undefined;
         renderRefs();
         scheduleHistory();
+        revealRef(ref);
       } else {
-        pendingRef = data;
+        pendingRef = { ...data, reveal: true };
         switchRepo(data.root);
         elements.repos.value = data.root;
         send('repo', { root: data.root });
       }
       showWorkspace(false);
       break;
+    }
     case 'authors':
       setOptions(byId('author-options'), data.authors.map((name) => [name, name]));
       elements.author.title = '';
@@ -1023,6 +1166,15 @@ window.addEventListener('message', ({ data }) => {
       elements['workspace-tab'].textContent = data.staged + data.unstaged ? '工作区 (' + (data.staged + data.unstaged) + ')' : '工作区';
       elements['view-outgoing'].textContent = data.ahead > 0 ? '待推送 (' + data.ahead + ')' : '待推送';
       if (data.current || data.head) setCurrent(data.current, data.head);
+      {
+        const current = info?.refs.find(({ id }) => id === currentRef);
+        if (current && (current.ahead !== (data.ahead || 0) || current.behind !== (data.behind || 0))) {
+          current.ahead = data.ahead || 0;
+          current.behind = data.behind || 0;
+          renderCurrentSync(current);
+          renderRefs();
+        }
+      }
       break;
     case 'workspaceData':
       if (workStatus?.head !== data.workspace.head || workStatus?.branch !== data.workspace.branch) {
@@ -1113,7 +1265,7 @@ window.addEventListener('message', ({ data }) => {
       const notice = elements['action-notice'];
       clearTimeout(noticeTimer);
       notice.classList.toggle('notice-error', !data.ok);
-      notice.textContent = data.message;
+      elements['action-notice-text'].textContent = data.message;
       notice.hidden = false;
       if (data.ok) noticeTimer = setTimeout(() => { notice.hidden = true; }, 3500);
       break;

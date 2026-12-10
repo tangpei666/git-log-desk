@@ -1,7 +1,7 @@
 'use strict';
 
 const vscode = require('vscode');
-const { run } = require('./git');
+const { run, getCommitMeta } = require('./git');
 const { getWorkspace } = require('./workspace');
 
 const readActions = [
@@ -25,6 +25,14 @@ async function chooseCommitAction(hash) {
   return (await vscode.window.showQuickPick([
     ...readActions, separator('分支和标签'), ...refActions, separator('当前工作区或分支'), ...historyActions,
   ], { title: '提交操作 · ' + hash.slice(0, 12), placeHolder: '选择要执行的操作' }))?.action;
+}
+
+async function chooseMultiCommitAction(count) {
+  return (await vscode.window.showQuickPick([
+    { label: '复制所选提交哈希', action: 'copy', description: '每行一个哈希' },
+    { label: '拣选所选提交到当前分支…', action: 'cherry-pick', description: '按从旧到新顺序应用' },
+    { label: '还原所选提交…', action: 'revert', description: '按从新到旧顺序创建还原提交' },
+  ], { title: '提交操作 · 已选择 ' + count + ' 条', placeHolder: '选择要执行的操作' }))?.action;
 }
 
 function checkAvailability(action, state, mode) {
@@ -121,6 +129,38 @@ async function performCommitAction(git, root, action, hash) {
   return '已完成' + label + ' ' + short;
 }
 
+async function performMultiCommitAction(git, root, action, hashes) {
+  if (!['cherry-pick', 'revert'].includes(action)) return;
+  const unique = [...new Set(hashes)];
+  if (unique.length < 2) return;
+  const before = await getWorkspace(git, root);
+  checkAvailability(action, before);
+  const meta = await getCommitMeta(git, root, unique);
+  if (meta.length !== unique.length) throw new Error('部分提交已不存在，请刷新后重试。');
+  if (meta.some(({ parents }) => parents.length > 1)) {
+    throw new Error('批量操作暂不支持合并提交，请单条操作合并提交。');
+  }
+  const ordered = meta.map((entry, index) => ({ ...entry, index }))
+    .sort((first, second) => first.date - second.date || first.index - second.index);
+  if (action === 'revert') ordered.reverse();
+  const list = ordered.map(({ hash }) => hash);
+  const label = action === 'revert' ? '还原所选提交' : '拣选所选提交';
+  const target = before.branch ? '分支 ' + before.branch : '当前分支';
+  const preview = list.slice(0, 20).map((hash) => hash.slice(0, 7)).join('，') + (list.length > 20 ? '…' : '');
+  const detail = action === 'revert'
+    ? '在 ' + target + '上按从新到旧依次创建 ' + list.length + ' 条还原提交：\n' + preview
+    : '按从旧到新顺序将 ' + list.length + ' 条提交拣选到 ' + target + '：\n' + preview;
+  const confirmed = await vscode.window.showWarningMessage(label + '（' + list.length + '）？', { modal: true, detail }, label);
+  if (confirmed !== label) return;
+  const after = await getWorkspace(git, root);
+  if (after.head !== before.head || after.branch !== before.branch) {
+    throw new Error('当前分支或修订已变化。请重新选择提交操作。');
+  }
+  checkAvailability(action, after);
+  await run(git, root, [action === 'revert' ? 'revert' : 'cherry-pick', ...(action === 'revert' ? ['--no-edit'] : []), ...list]);
+  return '已' + (action === 'revert' ? '还原' : '拣选') + ' ' + list.length + ' 条提交';
+}
+
 async function finishOperation(git, root, expected, action) {
   const current = await getWorkspace(git, root);
   if (!expected || expected.id !== current.operation?.id) throw new Error('当前 Git 操作已变化，请刷新工作区。');
@@ -136,4 +176,4 @@ async function finishOperation(git, root, expected, action) {
   return '已' + (action === 'abort' ? '中止' : '继续') + expected.name;
 }
 
-module.exports = { chooseCommitAction, performCommitAction, finishOperation, createRef };
+module.exports = { chooseCommitAction, chooseMultiCommitAction, performCommitAction, performMultiCommitAction, finishOperation, createRef };

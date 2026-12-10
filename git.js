@@ -6,12 +6,12 @@ const pageSize = 100;
 const commitFields = ['%H', '%P', '%an', '%ae', '%ct', '%s'];
 const gitHash = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
-function run(git, root, args, signal, input) {
+function run(git, root, args, signal, input, extraEnv) {
   return new Promise((resolve, reject) => {
     const child = execFile(git, args, {
       cwd: root, encoding: 'utf8', windowsHide: true, signal,
       maxBuffer: 64 * 1024 * 1024,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', ...extraEnv },
     }, (error, stdout, stderr) => {
       if (error && error.name !== 'AbortError' && stderr.trim()) error.message = stderr.trim();
       if (error) reject(error);
@@ -20,6 +20,11 @@ function run(git, root, args, signal, input) {
     child.stdin?.on('error', () => {});
     child.stdin?.end(input);
   });
+}
+
+function fetchRemotes(git, root, signal) {
+  return run(git, root, ['fetch', '--all', '--prune', '--quiet', '--no-tags', '--recurse-submodules=no'], signal, undefined,
+    { GIT_TERMINAL_PROMPT: '0' });
 }
 
 function records(output, size) {
@@ -35,15 +40,21 @@ function records(output, size) {
 
 async function getRefs(git, root) {
   const [output, head, branch] = await Promise.all([
-    run(git, root, ['for-each-ref', '--format=%(refname)%00%(objectname)%00%(*objectname)%00%(symref)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)', 'refs/heads', 'refs/remotes', 'refs/tags']),
+    run(git, root, ['for-each-ref', '--format=%(refname)%00%(objectname)%00%(*objectname)%00%(symref)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)%00%(upstream:track)%00%(upstream:trackshort)', 'refs/heads', 'refs/remotes', 'refs/tags']),
     run(git, root, ['rev-parse', '--verify', 'HEAD']).then((value) => value.trim(), () => ''),
     run(git, root, ['symbolic-ref', '-q', 'HEAD']).then((value) => value.trim(), () => ''),
   ]);
   const refs = output.trimEnd().split('\n').filter(Boolean).flatMap((line) => {
-    const [id, hash, target, symbolic, remote, remoteRef, upstream] = line.split('\0');
+    const [id, hash, target, symbolic, remote, remoteRef, upstream, track, short] = line.split('\0');
     if (symbolic) return [];
     const [, kind, ...parts] = id.split('/');
-    return [{ id, kind, name: parts.join('/'), hash: target || hash, remote, remoteRef, upstream }];
+    const counts = (track || '').match(/\d+/g)?.map(Number) || [];
+    let ahead = 0;
+    let behind = 0;
+    if (counts.length > 1) [ahead, behind] = counts;
+    else if (counts.length === 1 && (short === '>' || /ahead|领先/i.test(track))) ahead = counts[0];
+    else if (counts.length === 1 && (short === '<' || /behind|落后/i.test(track))) behind = counts[0];
+    return [{ id, kind, name: parts.join('/'), hash: target || hash, remote, remoteRef, upstream, ahead, behind }];
   });
   return { refs, head, branch };
 }
@@ -118,6 +129,16 @@ async function getHistory(git, root, info, filters, offset, signal) {
   };
 }
 
+async function getCommitMeta(git, root, hashes) {
+  const valid = [...new Set(hashes.filter((hash) => gitHash.test(hash)))];
+  if (!valid.length) return [];
+  const output = await run(git, root, ['show', '-s', '--no-show-signature', '--no-notes', '--format=%H%x00%P%x00%ct', ...valid]);
+  return output.trimEnd().split('\n').filter(Boolean).map((line) => {
+    const [hash, parents, date] = line.split('\0');
+    return { hash, parents: parents ? parents.split(' ').filter(Boolean) : [], date: Number(date) };
+  });
+}
+
 async function getDetails(git, root, hash, signal) {
   if (!gitHash.test(hash)) throw new Error('无效的提交哈希。');
   const [summary] = records(await run(git, root, [
@@ -145,4 +166,4 @@ function parseFileChanges(output) {
   return files;
 }
 
-module.exports = { run, getRefs, getAuthors, getHistory, getDetails, gitHash, parseFileChanges, records };
+module.exports = { run, getRefs, getAuthors, getHistory, getDetails, getCommitMeta, fetchRemotes, gitHash, parseFileChanges, records };

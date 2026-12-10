@@ -13,6 +13,14 @@ const { createPushPreview } = require('./push-preview');
 
 const scheme = 'git-log-desk-file';
 const title = 'Git Log Desk';
+const fetchInterval = 3 * 60 * 1000;
+const fetchTimeout = 30 * 1000;
+const fetchRetryDelays = [500, 1500, 3000];
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isTransientFetchError(message) {
+  return /cannot lock ref|cannot update ref|unable to update local ref|failed to update ref|is at [0-9a-f]{7,64} but expected|packed-refs\.lock/i.test(message);
+}
 
 async function checkTrashFile(root, realRoot, file) {
   const absolute = path.resolve(root, file);
@@ -35,6 +43,7 @@ function activate(context) {
   let api;
   let gitActivation;
   let mutationInProgress = false;
+  let fetchQueue = Promise.resolve();
   let diffVersion = 0;
   const stashUpdates = new vscode.EventEmitter();
   const knownRoots = new Set();
@@ -180,7 +189,14 @@ function activate(context) {
     let detailsRequest;
     let repoRequest = 0;
     let repositories = new Map();
-    const send = (type, data = {}) => activePanel.webview.postMessage({ type, ...data });
+    let fetchTimer;
+    let fetchController;
+    let lastFetch = 0;
+    let fetchErrorShown = false;
+    let disposed = false;
+    const send = (type, data = {}) => disposed
+      ? Promise.resolve(false)
+      : activePanel.webview.postMessage({ type, ...data });
     const openDiff = (file, base, destination, label, working) => openRepositoryDiff(
       root, file, base, destination, label, working, sidebar ? panel?.viewColumn : activePanel.viewColumn,
     );
@@ -192,8 +208,72 @@ function activate(context) {
         staged: state.indexChanges.length,
         unstaged: state.workingTreeChanges.length + (state.untrackedChanges?.length || 0) + state.mergeChanges.length,
         current: state.HEAD?.name, head: state.HEAD?.commit,
-        ahead: state.HEAD?.ahead,
+        ahead: state.HEAD?.ahead, behind: state.HEAD?.behind,
       });
+    }
+
+    async function refreshRefs() {
+      if (!root) return;
+      const target = root;
+      const info = await git.getRefs(gitPath(), target);
+      if (disposed || target !== root) return;
+      refs = info;
+      send('refs', { root: target, ...info });
+      sendChanges();
+    }
+
+    async function fetchRemotes(manual = false) {
+      if (!root || disposed || fetchController || busy || mutationInProgress) return;
+      if (!manual && (!activePanel.visible || workspace?.operation || workspace?.conflicts.length)) return;
+      if (!manual && Date.now() - lastFetch < 60 * 1000) return;
+      const target = root;
+      lastFetch = Date.now();
+      const controller = new AbortController();
+      fetchController = controller;
+      let timedOut = false;
+      const runFetch = async () => {
+        if (disposed || target !== root) throw new Error('已取消获取远程更新。');
+        const timeout = setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, fetchTimeout);
+        try {
+          return await git.fetchRemotes(gitPath(), target, controller.signal);
+        } finally {
+          clearTimeout(timeout);
+        }
+      };
+      try {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const pending = fetchQueue.then(runFetch, runFetch);
+            fetchQueue = pending.catch(() => {});
+            await pending;
+            break;
+          } catch (error) {
+            if (attempt >= fetchRetryDelays.length || timedOut || disposed || target !== root ||
+                !isTransientFetchError(error.message)) {
+              throw error;
+            }
+            await wait(fetchRetryDelays[attempt]);
+          }
+        }
+        if (disposed || target !== root) return;
+        fetchErrorShown = false;
+        if (manual) send('actionNotice', { message: '已获取远程更新', ok: true });
+        else await refreshRefs();
+      } catch (error) {
+        if (!disposed && target === root) {
+          if (!manual) await refreshRefs().catch(() => {});
+          if (timedOut || error.name !== 'AbortError') {
+            const message = '获取远程更新失败：' + (timedOut ? '操作超时' : error.message.split(/\r?\n/)[0]);
+            if (manual || !fetchErrorShown) send('actionNotice', { message, ok: false });
+            fetchErrorShown = true;
+          }
+        }
+      } finally {
+        if (fetchController === controller) fetchController = undefined;
+      }
     }
 
     async function sendWorkspace() {
@@ -295,6 +375,9 @@ function activate(context) {
       workspaceSignature = undefined;
       ++stashRequest;
       if (root !== nextRoot) {
+        fetchController?.abort();
+        fetchController = undefined;
+        lastFetch = 0;
         stashEntries = [];
         stashDetails = undefined;
         ++stashDetailsRequest;
@@ -365,9 +448,22 @@ function activate(context) {
       }
     }
 
-    async function commitMenu(hash) {
+    async function commitMenu(hash, hashes) {
       if (busy || !root || !git.gitHash.test(hash)) return;
       const menuRoot = root;
+      const offered = Array.isArray(hashes) ? hashes : [];
+      const selected = [...new Set([...offered, hash].filter((item) => git.gitHash.test(item)))].slice(0, 100);
+      if (selected.length > 1) {
+        const action = await actions.chooseMultiCommitAction(selected.length);
+        if (!action || menuRoot !== root) return;
+        if (action === 'copy') {
+          await vscode.env.clipboard.writeText(selected.join('\n'));
+          send('actionNotice', { message: '已复制 ' + selected.length + ' 个提交哈希', ok: true });
+        } else {
+          await mutate((target) => actions.performMultiCommitAction(gitPath(), target, action, selected));
+        }
+        return;
+      }
       const action = await actions.chooseCommitAction(hash);
       if (!action || menuRoot !== root) return;
       if (action === 'copy') {
@@ -591,15 +687,23 @@ function activate(context) {
       if (message.type === 'ready' || message.type === 'refresh') {
         const initial = opening;
         opening = undefined;
-        if (message.type === 'ready') await send('workLayout', { tree: context.globalState.get('workTreeLayout', false) });
-        if (initial) send('initialRef', { ref: initial.ref, root: initial.root });
-        await discover(initial?.root || root);
+        try {
+          if (message.type === 'ready') await send('workLayout', { tree: context.globalState.get('workTreeLayout', false) });
+          if (initial) send('initialRef', { ref: initial.ref, root: initial.root });
+          if (message.type === 'refresh') await fetchRemotes(true);
+          await discover(initial?.root || root);
+          if (message.type === 'ready') void fetchRemotes(false);
+        } finally {
+          if (message.type === 'refresh') send('refreshDone');
+        }
       } else if (message.type === 'workLayout') {
         await context.globalState.update('workTreeLayout', message.tree === true);
       } else if (message.type === 'openHistory' && sidebar && root) {
         await vscode.commands.executeCommand('gitLogDesk.open', { fromSidebar: true, root, ref: message.ref });
       } else if (message.type === 'repo') {
-        await selectRepository(message.root);
+        if (repositories.has(message.root)) await selectRepository(message.root);
+        else await discover(message.root);
+        void fetchRemotes(false);
       } else if (message.type === 'scm') {
         await vscode.commands.executeCommand('workbench.view.scm');
       } else if (message.type === 'outgoing' && root) {
@@ -628,7 +732,7 @@ function activate(context) {
         workingView = message.visible === true;
         if (workingView) await sendWorkspace();
       } else if (message.type === 'commitMenu') {
-        await commitMenu(message.hash);
+        await commitMenu(message.hash, message.hashes);
       } else if (message.type === 'branchMenu') {
         await branchMenu(message.ref);
       } else if (message.type === 'previewRollback') {
@@ -748,6 +852,7 @@ function activate(context) {
       if (!root || !activePanel.visible) return;
       repositoryChanged();
       void sendStashes();
+      void fetchRemotes(false);
     };
     const visibilityListener = sidebar ? activePanel.onDidChangeVisibility(onVisible) : activePanel.onDidChangeViewState(onVisible);
     const fileEvents = [
@@ -766,6 +871,9 @@ function activate(context) {
       }),
     ];
     activePanel.onDidDispose(() => {
+      disposed = true;
+      clearTimeout(fetchTimer);
+      fetchController?.abort();
       listener.dispose();
       repoListener?.dispose();
       visibilityListener?.dispose();
@@ -781,6 +889,13 @@ function activate(context) {
       ++stashDetailsRequest;
     });
     activePanel.webview.html = getHtml(activePanel.webview, media, sidebar);
+    const scheduleFetch = () => {
+      fetchTimer = setTimeout(async () => {
+        if (activePanel.visible) await fetchRemotes(false);
+        if (!disposed) scheduleFetch();
+      }, fetchInterval + Math.floor(Math.random() * 30 * 1000));
+    };
+    scheduleFetch();
     return send;
   }
 }
@@ -809,13 +924,13 @@ function getHtml(webview, media, sidebar) {
     <div class="top-actions">
       <label class="repo-control"><span>仓库</span><select id="repos" aria-label="仓库" disabled></select></label>
       <button id="view-outgoing" type="button" disabled>待推送</button>
-      <button id="refresh" type="button">刷新</button>
+      <button id="refresh" type="button" title="获取远程更新并刷新">刷新</button>
     </div>
   </header>
   <nav class="view-bar" aria-label="Git 页面">
     <button id="history-tab" type="button" aria-pressed="true">提交历史</button>
     <button id="workspace-tab" type="button" aria-pressed="false">工作区</button>
-    <span class="current-label">当前分支 <button id="current-branch" class="ellipsis" type="button" disabled>—</button></span>
+    <span class="current-label">当前分支 <button id="current-branch" class="ellipsis" type="button" disabled>—</button><span id="current-sync" class="ref-sync" hidden></span></span>
   </nav>
   <details id="stash-directory" class="stash-directory" hidden>
     <summary><span id="stash-label">储藏</span></summary>
@@ -847,6 +962,7 @@ function getHtml(webview, media, sidebar) {
       </form>
       <div class="result-bar">
         <span id="result" role="status">正在打开仓库…</span>
+        <span id="selection-status" class="selection-status" role="status" hidden></span>
         <button id="clear" type="button" hidden>清除筛选</button>
       </div>
       <div id="list-scroll" class="list-scroll">
@@ -898,7 +1014,10 @@ function getHtml(webview, media, sidebar) {
       <button id="rollback-apply" class="secondary-button" type="button" disabled>回滚所选文件…</button>
     </footer>
   </dialog>
-  <p id="action-notice" class="action-notice" role="status" hidden></p>
+  <div id="action-notice" class="action-notice" role="status" hidden>
+    <span id="action-notice-text" class="action-notice-text"></span>
+    <button id="action-notice-close" class="action-notice-close" type="button" aria-label="关闭提示" title="关闭提示">×</button>
+  </div>
   <script src="${fileStatus}"></script>
   <script src="${commitGraph}"></script>
   <script src="${js}"></script>
