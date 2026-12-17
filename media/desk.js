@@ -716,6 +716,12 @@ function workRow(group, entry, index, sectionId) {
     selectFiles(group, indices);
   });
   row.append(check, name);
+  row.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    if (!workStatus) return;
+    send('workspaceFileMenu', { version: workStatus.version, group, index, file: entry.file });
+  });
+  name.title += '\n右键查看更多操作';
   return row;
 }
 

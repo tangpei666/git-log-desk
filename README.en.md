@@ -20,7 +20,7 @@ VS Code's Git integration is capable, but history browsing, branch exploration, 
 - **Composable filters**: author, branch, date, path, commit message, and hash can be combined.
 - **Native diffs**: open commits and files in VS Code's diff editor without leaving the workbench.
 - **Line-level blame**: right-click a line number to see who last changed it and when.
-- **Local-first**: no sign-in, no third-party service, just your local Git. Remote access only happens when you fetch or push.
+- **Local-first**: no sign-in, no third-party service, just your local Git. Remote branches are refreshed by periodic fetch; pushes still require your confirmation.
 
 ## Who it's for
 
@@ -59,11 +59,11 @@ Open **Git Log Desk Workbench** in the Source Control sidebar. From top to botto
 
 - The current branch is highlighted in the branch tree, and ↑/↓ next to branch names shows the number of commits to push or pull. Git fetch runs when the workbench opens, when the window regains focus, every 3 minutes and on **Refresh**. Double-clicking a branch in the sidebar opens the workbench, switches to that repository and selects the branch. Click a branch in the history view to filter; right-click or use the `...` menu to check out, create a branch or worktree, compare, merge, rebase, fast-forward to upstream, push, rename or delete a local branch. The branch name at the top also opens the current branch menu.
 - The workspace view groups unstaged, staged and conflicted files, with untracked files in a separate section at the bottom. Added files are green, modified blue, deleted gray and untracked red. Check files to include them in the next commit. Select all, deselect all and Shift-click ranges are supported. Tree mode groups files by directory and allows selecting whole folders; click again to return to the flat list.
-- Ctrl-click, Shift-click and Ctrl+A select files in the workspace list. Press Delete (or click **Delete...**) to move selected files to the trash after confirmation. Double-click a file or press Enter to open its diff.
+- Ctrl-click, Shift-click and Ctrl+A select files in the workspace list. Press Delete (or click **Delete...**) to move selected files to the trash after confirmation. Double-click a file or press Enter to open its diff. Right-click a file to open it, view its diff, reveal its location, show it in the system file manager, copy relative/full paths, stage/unstage it, roll back that file, or delete it to the trash.
 - **Outgoing** at the top of the workbench opens a preview of the current branch or of another local branch via **Push...**. Review the remote target and outgoing commits, choose all changes or individual commits, and browse files by directory or path. Click a file to open its diff. The preview uses already-fetched remote data.
 - **Commit and Push...** creates the local commit first and then opens the same preview. Closing the preview keeps the local commit; the actual push must be confirmed separately.
 - Deleted files are listed separately above other changes, split into unstaged and staged sections and collapsible. Click a file to see its content before deletion.
-- **Stash Selected** saves checked changes to Git stash. Expand **Stashes** and click an entry to see its files and diff. **Pop** restores the stash and its previous selection; Git keeps the stash if popping conflicts.
+- **Stash Selected** saves checked changes to Git stash. Expand **Stashes** and click an entry to see its files and diff. **Pop** restores the stash and its previous selection; if the staged state cannot be restored, it automatically falls back to restoring file changes only. Git keeps the stash if popping conflicts.
 - Each stash entry can be deleted individually.
 - The workspace refreshes automatically after saves, additions, deletions and renames, and can be refreshed manually.
 - Drag the divider below the changed-files list to resize the branches and tags section; it also supports arrow keys.

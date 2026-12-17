@@ -201,6 +201,17 @@ function activate(context) {
       root, file, base, destination, label, working, sidebar ? panel?.viewColumn : activePanel.viewColumn,
     );
 
+    async function openWorkspaceChange(group, file) {
+      if (!file) return;
+      if (group === 'conflicts' || file.submodule) {
+        await vscode.commands.executeCommand('workbench.view.scm');
+      } else if (group === 'staged') {
+        await openDiff(file, workspace?.head, 'index', '已选择');
+      } else {
+        await openDiff(file, 'index', '', '未选择', true);
+      }
+    }
+
     function sendChanges() {
       const state = repository?.state;
       if (!state) return;
@@ -501,13 +512,15 @@ function activate(context) {
       }
     }
 
-    async function previewRollback() {
+    async function previewRollback(file) {
       if (!root || busy) return;
       const target = root;
       const status = await work.getWorkspace(gitPath(), target);
       if (target !== root) return;
       if (status.operation || status.conflicts.length) throw new Error('请先完成当前 Git 操作，再回滚文件。');
-      const entries = work.rollbackEntries(status);
+      let entries = work.rollbackEntries(status);
+      if (typeof file === 'string' && file) entries = entries.filter((entry) => entry.file === file);
+      if (!entries.length) throw new Error('这个文件当前无法回滚，请刷新改动后重试。');
       rollbackPreview = { target, head: status.head, entries, version: ++rollbackVersion };
       await send('rollbackPreview', { entries, version: rollbackVersion });
     }
@@ -619,6 +632,100 @@ function activate(context) {
       }, false);
     }
 
+    async function selectWorkspaceFile(group, file) {
+      if (!root) return;
+      await mutate(async (target) => {
+        const current = await work.getWorkspace(gitPath(), target);
+        if (current.operation || (current.conflicts.length && group !== 'conflicts')) {
+          throw new Error('请先完成当前 Git 操作或解决冲突。');
+        }
+        const entry = (current[group] || []).find((item) => item.file === file);
+        if (!entry || entry.submodule) throw new Error('文件状态已变化，请刷新后重试。');
+        const select = group !== 'staged';
+        await work.setSelection(gitPath(), target, [entry], select, current.head);
+        if (group === 'conflicts') return '已标记为已解决 ' + file;
+        return (select ? '已选择 ' : '已取消选择 ') + file;
+      }, false);
+    }
+
+    async function workspaceFileMenu(message) {
+      if (busy || mutationInProgress || !root || !workspace) return;
+      const menuRoot = root;
+      const status = workspace;
+      if (message.version !== status.version) {
+        await sendWorkspace();
+        return;
+      }
+      const entry = work.changeAt(status, message.group, message.index);
+      if (!entry || entry.file !== message.file) {
+        await sendWorkspace();
+        return;
+      }
+      const absolute = path.resolve(menuRoot, entry.file);
+      const exists = await fs.stat(absolute).then((info) => info.isFile(), () => false);
+      const trashable = exists && !vscode.env.remoteName && work.trashableFiles(status).has(entry.file);
+      const rollbackable = !entry.submodule && !status.operation && !status.conflicts.length &&
+        work.rollbackEntries(status).some((item) => item.file === entry.file);
+      const separator = (label) => ({ label, kind: vscode.QuickPickItemKind.Separator });
+      const items = [];
+      if (exists) items.push({ action: 'open', label: '打开文件', description: '在编辑器中打开此文件' });
+      if (message.group === 'conflicts') {
+        items.push({ action: 'diff', label: '在源代码管理中处理冲突', description: '打开合并冲突界面' });
+      } else {
+        items.push({ action: 'diff', label: '查看差异', description: message.group === 'staged' ? '已选择 → 暂存区' : '当前文件与暂存区比较' });
+      }
+      if (exists) {
+        items.push({ action: 'reveal-editor', label: '定位到文件位置', description: '打开文件并在资源管理器中显示' });
+        if (!vscode.env.remoteName) {
+          items.push({ action: 'reveal-os', label: '在系统文件夹中显示', description: '在系统文件管理器中定位文件' });
+        }
+      }
+      items.push(separator('路径'),
+        { action: 'copy-relative', label: '复制相对路径', description: entry.file },
+        { action: 'copy-absolute', label: '复制完整路径', description: absolute });
+      if (!entry.submodule) {
+        items.push(separator('选择'));
+        if (message.group === 'conflicts') {
+          items.push({ action: 'select', label: '标记为已解决', description: '将冲突文件加入暂存区' });
+        } else if (message.group === 'staged') {
+          items.push({ action: 'unselect', label: '取消选择', description: '从本次提交中移出' });
+        } else {
+          items.push({ action: 'select', label: '选入本次提交', description: '暂存此文件' });
+        }
+      }
+      if (rollbackable || trashable) {
+        items.push(separator('修改'));
+        if (rollbackable) items.push({ action: 'rollback', label: '回滚此文件的改动…', description: '恢复到当前分支版本' });
+        if (trashable) items.push({ action: 'trash', label: '删除到回收站…', description: '将本地文件移到系统回收站' });
+      }
+      const choice = await vscode.window.showQuickPick(items, {
+        title: '文件操作 · ' + entry.file, placeHolder: '选择要执行的操作', matchOnDescription: true,
+      });
+      if (!choice || menuRoot !== root || choice.kind === vscode.QuickPickItemKind.Separator) return;
+      if (choice.action === 'open') {
+        await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(absolute));
+      } else if (choice.action === 'diff') {
+        await openWorkspaceChange(message.group, entry);
+      } else if (choice.action === 'reveal-editor') {
+        await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(absolute));
+        await vscode.commands.executeCommand('workbench.files.action.showActiveFileInExplorer');
+      } else if (choice.action === 'reveal-os') {
+        await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(absolute));
+      } else if (choice.action === 'copy-relative') {
+        await vscode.env.clipboard.writeText(entry.file);
+        await send('actionNotice', { message: '已复制相对路径', ok: true });
+      } else if (choice.action === 'copy-absolute') {
+        await vscode.env.clipboard.writeText(absolute);
+        await send('actionNotice', { message: '已复制完整路径', ok: true });
+      } else if (choice.action === 'select' || choice.action === 'unselect') {
+        await selectWorkspaceFile(message.group, entry.file);
+      } else if (choice.action === 'rollback') {
+        await previewRollback(entry.file);
+      } else if (choice.action === 'trash') {
+        await trashWorkspaceFiles({ version: status.version, files: [entry.file] });
+      }
+    }
+
     async function popStash(message) {
       const stored = stashEntries.find(({ hash, ref }) => hash === message.hash && ref === message.ref);
       if (!stored) return;
@@ -632,11 +739,11 @@ function activate(context) {
         });
         if (unsaved) throw new Error('请先保存仓库中的未保存改动，再弹出储藏。');
         try {
-          await stash.pop(gitPath(), target, stored);
+          const result = await stash.pop(gitPath(), target, stored);
+          return result?.indexRestored === false ? '已弹出储藏（改动已恢复为未暂存）' : '已弹出储藏';
         } finally {
           stashUpdates.fire({ root: target });
         }
-        return '已弹出储藏';
       }, false);
     }
 
@@ -741,19 +848,14 @@ function activate(context) {
         await applyRollback(message);
       } else if (message.type === 'trashWorkspaceFiles') {
         await trashWorkspaceFiles(message);
+      } else if (message.type === 'workspaceFileMenu') {
+        await workspaceFileMenu(message);
       } else if (message.type === 'compareDiff' && comparison && message.hash === comparison.hash) {
         const file = comparison.files[message.index];
         if (file) await openDiff(file, comparison.hash, '', '所选提交 → 工作区', true);
       } else if (message.type === 'workspaceDiff' && workspace?.version === message.version) {
         const file = work.changeAt(workspace, message.group, message.index);
-        if (!file) return;
-        if (message.group === 'conflicts') {
-          await vscode.commands.executeCommand('workbench.view.scm');
-        } else if (message.group === 'staged') {
-          await openDiff(file, workspace.head, 'index', '已选择');
-        } else {
-          await openDiff(file, 'index', '', '未选择', true);
-        }
+        if (file) await openWorkspaceChange(message.group, file);
       } else if (message.type === 'selection') {
         if (!workspace || workspace.version !== message.version || mutationInProgress || !Array.isArray(message.indices)) {
           await sendWorkspace();
@@ -840,7 +942,7 @@ function activate(context) {
     }
 
     const listener = activePanel.webview.onDidReceiveMessage((message) => receive(message).catch((error) => {
-      if (['diff', 'compareDiff', 'workspaceDiff', 'commitMenu', 'branchMenu', 'previewRollback', 'stashSelected', 'stashDiff', 'trashWorkspaceFiles'].includes(message.type)) {
+      if (['diff', 'compareDiff', 'workspaceDiff', 'workspaceFileMenu', 'commitMenu', 'branchMenu', 'previewRollback', 'stashSelected', 'stashDiff', 'trashWorkspaceFiles'].includes(message.type)) {
         vscode.window.showErrorMessage('Git Log Desk：' + error.message);
       }
       else send('error', { message: error.message });
